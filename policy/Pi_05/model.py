@@ -13,6 +13,7 @@ import numpy as np
 from openpi.policies import policy_config as _policy_config
 from openpi.shared import normalize as _normalize
 from openpi.training import config as _config
+from openpi.training.color_order_dataset import ContextSampler, EpisodeContext, load_manifest
 
 from XPolicyLab.model_template import ModelTemplate
 from XPolicyLab.utils.checkpoint_resolver import candidate_checkpoint_roots
@@ -95,6 +96,18 @@ class Model(ModelTemplate):
         )
         self.observation_window: dict[str, Any] | None = None
         self._latest_env_idx_list: list[int] = [0]
+        self.context_provider = None
+        train_config = _config.get_config(model_cfg.get("train_config_name", "pi05_aloha"))
+        if getattr(train_config.data, "visual_context", False):
+            from lerobot.datasets.lerobot_dataset import HF_LEROBOT_HOME, LeRobotDataset
+
+            support_repo = model_cfg.get("context_repo_id") or train_config.data.repo_id
+            support_root = HF_LEROBOT_HOME / support_repo
+            episodes = load_manifest(support_root)
+            support_data = LeRobotDataset(support_repo, root=support_root, video_backend="pyav")
+            self.context_provider = EpisodeContext(
+                ContextSampler(support_data, episodes), seed=int(model_cfg.get("seed") or 0),
+            )
 
         self.policy = self.get_model(model_cfg=model_cfg)
         self.model = self.policy
@@ -119,6 +132,10 @@ class Model(ModelTemplate):
         encoded_obs_list = [
             encode_obs(obs, self.action_type, self.robot_action_dim_info) for obs in obs_list
         ]
+        if self.context_provider is not None:
+            for observation, encoded in zip(obs_list, encoded_obs_list, strict=True):
+                encoded["context_images"] = self.context_provider.for_observation(observation)
+                encoded["prompt"] = ""
         self.observation_window = stack_obs(encoded_obs_list)
 
     def get_action(self, **kwargs):
@@ -153,6 +170,8 @@ class Model(ModelTemplate):
     def reset(self):
         self.observation_window = None
         self._latest_env_idx_list = [0]
+        if self.context_provider is not None:
+            self.context_provider.reset()
 
     def reset_obsrvationwindows(self):
         self.reset()
@@ -187,7 +206,7 @@ def encode_obs(observation, action_type, robot_action_dim_info):
 
 
 def stack_obs(obs_list: list[dict[str, Any]]) -> dict[str, Any]:
-    return {
+    result = {
         "state": np.stack([obs["state"] for obs in obs_list], axis=0),
         "images": {
             "cam_high": np.stack([obs["images"]["cam_high"] for obs in obs_list], axis=0),
@@ -196,10 +215,16 @@ def stack_obs(obs_list: list[dict[str, Any]]) -> dict[str, Any]:
         },
         "prompt": [obs["prompt"] for obs in obs_list],
     }
+    if "context_images" in obs_list[0]:
+        result["context_images"] = {
+            key: np.stack([np.asarray(obs["context_images"][key]) for obs in obs_list], axis=0)
+            for key in obs_list[0]["context_images"]
+        }
+    return result
 
 
 def slice_stacked_obs(obs: dict[str, Any], batch_index: int) -> dict[str, Any]:
-    return {
+    result = {
         "state": obs["state"][batch_index],
         "images": {
             "cam_high": obs["images"]["cam_high"][batch_index],
@@ -208,6 +233,9 @@ def slice_stacked_obs(obs: dict[str, Any], batch_index: int) -> dict[str, Any]:
         },
         "prompt": obs["prompt"][batch_index],
     }
+    if "context_images" in obs:
+        result["context_images"] = {key: value[batch_index] for key, value in obs["context_images"].items()}
+    return result
 
 
 def extract_image(observation, candidate_names):

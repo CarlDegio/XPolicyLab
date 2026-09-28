@@ -18,6 +18,7 @@ import openpi.models.pi0_config as pi0_config
 import openpi.models.pi0_fast as pi0_fast
 import openpi.models.tokenizer as _tokenizer
 import openpi.policies.aloha_policy as aloha_policy
+import openpi.policies.color_order_policy as color_order_policy
 import openpi.policies.droid_policy as droid_policy
 import openpi.policies.libero_policy as libero_policy
 import openpi.policies.wuji_policy as wuji_policy
@@ -28,6 +29,7 @@ import openpi.training.misc.polaris_config as polaris_config
 import openpi.training.misc.roboarena_config as roboarena_config
 import openpi.training.optimizer as _optimizer
 import openpi.training.weight_loaders as weight_loaders
+from openpi.training.color_order_dataset import CAMERAS, CONTEXT_KEYS, ICL_IMAGE_KEYS
 import openpi.transforms as _transforms
 
 # RoboDojo normalization assets bundled with this adapter (openpi/assets/RoboDojo_assets).
@@ -98,6 +100,9 @@ class DataConfig:
 
     # If true, will use the LeRobot dataset task to define the prompt.
     prompt_from_task: bool = False
+    # The color-order manifest filters training AND normalization to the five IID orders.
+    color_order_split: bool = False
+    visual_context: bool = False
 
     # Only used for RLDS data loader (ie currently only used for DROID).
     rlds_data_dir: str | None = None
@@ -284,6 +289,31 @@ class LeRobotAlohaDataConfig(DataConfigFactory):
             data_transforms=data_transforms,
             model_transforms=model_transforms,
             action_sequence_keys=self.action_sequence_keys,
+        )
+
+
+@dataclasses.dataclass(frozen=True)
+class LeRobotColorOrderDataConfig(LeRobotAlohaDataConfig):
+    visual_context: bool = False
+
+    def create(self, assets_dirs: pathlib.Path, model_config: _model.BaseModelConfig) -> DataConfig:
+        base = super().create(assets_dirs, model_config)
+        structure = {
+            "images": {cam: f"observation.images.{cam}" for cam in CAMERAS},
+            "state": "observation.state", "actions": "action", "prompt": "prompt",
+        }
+        if self.visual_context:
+            structure["context_images"] = {key: f"context_images/{key}" for key in CONTEXT_KEYS}
+        return dataclasses.replace(
+            base,
+            repack_transforms=_transforms.Group(inputs=[_transforms.RepackTransform(structure)]),
+            data_transforms=_transforms.Group(
+                inputs=[color_order_policy.ColorOrderInputs(self.visual_context), *base.data_transforms.inputs[1:]],
+                outputs=base.data_transforms.outputs,
+            ),
+            prompt_from_task=not self.visual_context,
+            color_order_split=True,
+            visual_context=self.visual_context,
         )
 
 
@@ -586,6 +616,9 @@ class TrainConfig:
     log_interval: int = 100
     # How often (in steps) to save checkpoints.
     save_interval: int = 1000
+    # Existing runs name checkpoints by zero-based loop index. New experiments
+    # can name/save them by completed optimizer updates instead.
+    checkpoint_step_offset: Literal[0, 1] = 0
     # If set, any existing checkpoints matching step % keep_period == 0 will not be deleted.
     keep_period: int | None = 5000
 
@@ -632,6 +665,26 @@ class TrainConfig:
 
 # Use `get_config` if you need to get a config by name in your code.
 _CONFIGS = [
+    *[
+        TrainConfig(
+            name=f"pi05_color_order_{conditioning}",
+            model=pi0_config.Pi0Config(
+                pi05=True, action_horizon=50, max_token_len=256,
+                image_keys=ICL_IMAGE_KEYS if conditioning == "icl" else _model.IMAGE_KEYS,
+            ),
+            data=LeRobotColorOrderDataConfig(
+                repo_id="color_order-aloha_agilex-joint-v21",
+                visual_context=conditioning == "icl",
+            ),
+            weight_loader=weight_loaders.CheckpointWeightLoader("gs://openpi-assets/checkpoints/pi05_base/params"),
+            lr_schedule=_optimizer.CosineDecaySchedule(
+                warmup_steps=1000, peak_lr=2e-5, decay_steps=30_000, decay_lr=2e-6,
+            ),
+            seed=0, batch_size=256, fsdp_devices=8, num_train_steps=30_000,
+            save_interval=15_000, keep_period=15_000, checkpoint_step_offset=1,
+        )
+        for conditioning in ("language", "icl")
+    ],
     TrainConfig(
         name="pi05_base_aloha_full_sim_arx-x5_seed_0",
         model=pi0_config.Pi0Config(pi05=True),

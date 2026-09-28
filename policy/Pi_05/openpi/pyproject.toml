@@ -45,7 +45,8 @@ Repository = "https://github.com/Physical-Intelligence/openpi"
 
 [dependency-groups]
 lerobot = [
-    "lerobot==0.4.4",
+    # Dataset format v2.1 (0.4.x writes v3.0).
+    "lerobot==0.3.3",
 ]
 dev = [
     "pytest>=8.3.4",
@@ -62,6 +63,10 @@ override-dependencies = [
     "ml-dtypes==0.4.1",
     "numpy>=1.22.4,<2.0.0",
     "tensorstore==0.1.74",
+    # Preserve this adapter's B200 runtime while using LeRobot's v2.1 data API.
+    "torch==2.10.0",
+    "torchvision==0.25.0",
+    "torchcodec==0.10.0",
 ]
 
 [tool.uv.sources]

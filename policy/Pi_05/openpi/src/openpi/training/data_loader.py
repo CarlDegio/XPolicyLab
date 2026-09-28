@@ -2,6 +2,7 @@ from collections.abc import Iterator, Sequence
 import logging
 import multiprocessing
 import os
+import random
 import typing
 from typing import Literal, Protocol, SupportsIndex, TypeVar
 
@@ -19,6 +20,7 @@ except ModuleNotFoundError as exc:
 
 import openpi.models.model as _model
 import openpi.training.config as _config
+from openpi.training.color_order_dataset import ColorOrderDataset, load_manifest
 from openpi.training.droid_rlds_dataset import DroidRldsDataset
 import openpi.transforms as _transforms
 
@@ -144,6 +146,7 @@ def create_torch_dataset(
         return FakeDataset(model_config, num_samples=1024)
 
     dataset_meta = lerobot_dataset.LeRobotDatasetMetadata(repo_id)
+    episodes = load_manifest(dataset_meta.root) if data_config.color_order_split else None
     dataset = lerobot_dataset.LeRobotDataset(
         data_config.repo_id,
         delta_timestamps={
@@ -154,6 +157,9 @@ def create_torch_dataset(
 
     if data_config.prompt_from_task:
         dataset = TransformedDataset(dataset, [_transforms.PromptFromLeRobotTask(dataset_meta.tasks)])
+
+    if episodes is not None:
+        dataset = ColorOrderDataset(dataset, episodes, visual_context=data_config.visual_context)
 
     return dataset
 
@@ -307,12 +313,20 @@ def create_torch_data_loader(
         seed: The seed to use for shuffling the data.
     """
     dataset = create_torch_dataset(data_config, action_horizon, model_config)
+    weights = getattr(dataset, "sampling_weights", None)
     dataset = transform_dataset(dataset, data_config, skip_norm_stats=skip_norm_stats)
 
     # Use TorchDataLoader for both frameworks
     # For PyTorch DDP, create DistributedSampler and divide batch size by world size
     # For JAX, divide by process count
     sampler = None
+    if weights is not None:
+        if framework != "jax":
+            raise ValueError("Color-order equal-weight presets use the JAX/FSDP training entrypoint.")
+        random.seed(seed)  # num_workers=0; spawned workers are seeded by torch.
+        sampler = torch.utils.data.WeightedRandomSampler(
+            weights, len(weights), replacement=True, generator=torch.Generator().manual_seed(seed),
+        )
     if framework == "pytorch":
         if torch.distributed.is_initialized():
             sampler = torch.utils.data.distributed.DistributedSampler(

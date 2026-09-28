@@ -18,6 +18,14 @@ source openpi/.venv/bin/activate  # OpenPI is uv-managed; there is no policy con
 
 ## Data Processing
 
+For the six-order RoboTwin block task, use `pi05_color_order_language` or
+`pi05_color_order_icl`. Both train on five equally weighted orders and hold out RGB.
+The ICL preset uses four three-camera demonstration frames and no task language.
+The dedicated converter requires **LeRobot v2.1** (`lerobot==0.3.3`), and writes an
+episode manifest used to exclude RGB from training and normalization. See the
+[color-order experiment guide](../../../docs/pi05_color_order_training.md) for
+conversion, normalization, 8-GPU training, and IID/OOD evaluation commands.
+
 Converts RoboDojo demonstrations into the LeRobot repo consumed by training. The dataset uses the official keys — `observation.state`, `action`, `observation.images.cam_high` / `cam_left_wrist` / `cam_right_wrist` ([official LeRobot conversion](../../README.md#official-lerobot-conversion)); the bundled script exists because conversion must run inside openpi's own pinned LeRobot environment, which sets the dataset version. The optional `expert_data_num` caps episodes for data conversion only (it is not part of checkpoint naming); the optional `raw_task_dirs` is a source task directory or comma-separated task list under `data/<bench_name>/` (defaults to `ckpt_name`). `raw_task_dirs` may also be passed directly as the 5th argument to write a differently named dataset from all of a task's demos, e.g. `bash process_data.sh RoboDojo stack_bowls_ablation arx_x5 joint stack_bowls`.
 
 ```bash

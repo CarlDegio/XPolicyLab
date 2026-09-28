@@ -1,0 +1,17 @@
+policy_name: Pi_05
+protocol: ws
+host: localhost
+port: 6000
+bench_name: null
+task_name: blocks_ranking_color_order
+env_cfg_type: aloha_agilex
+seed: 0
+eval_batch: true
+checkpoint_num: 30000
+result_dir: ./results/pi05_color_order_language/
+obs_transform_pipeline: xspark-v1.0
+action_type: joint
+policy_uv_env_path: openpi
+train_config_name: pi05_color_order_language
+# Let OpenPI use the dataset asset_id stored in the checkpoint.
+repo_id: null

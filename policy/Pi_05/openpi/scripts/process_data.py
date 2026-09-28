@@ -13,8 +13,8 @@ from tqdm import tqdm
 from XPolicyLab.utils.load_file import load_yaml, load_json
 from XPolicyLab.utils.process_data import decode_image_bit
 
-from lerobot.common.datasets.lerobot_dataset import HF_LEROBOT_HOME
-from lerobot.common.datasets.lerobot_dataset import LeRobotDataset
+from lerobot.datasets.lerobot_dataset import HF_LEROBOT_HOME
+from lerobot.datasets.lerobot_dataset import LeRobotDataset
 
 ROOT_PATH = Path(__file__).parent.parent.parent.parent.parent
 
@@ -89,7 +89,7 @@ def create_empty_dataset(
     )
 
 def _load_compressed_images(group: h5py.Group, key: str) -> np.ndarray:
-    return np.asarray(decode_image_bit(group[key]))
+    return np.asarray(decode_image_bit(group[key][()]))
 
 def _make_action_from_state(state: np.ndarray) -> np.ndarray:
     action = np.empty_like(state, dtype=np.float32)
@@ -119,7 +119,8 @@ def load_data(ep_path) -> dict[str, Any]:
             if source_name in ep["vision"]:
                 images[output_name] = _load_compressed_images(ep["vision"][source_name], "colors")
         try:
-            instructions = ep["instructions"]
+            # Materialize before closing the HDF5 file.
+            instructions = np.asarray(ep["instructions"].asstr()[()]).reshape(-1).tolist()
         except KeyError:
             instructions = None
 
@@ -218,12 +219,12 @@ def main():
                 frame = {
                     "observation.state": data["state"][i],
                     "action": data["action"][i],
-                    "task": instruction if data["instructions"] is None else random.choice(data["instructions"]),
                 }
                 for camera_name, images in data["images"].items():
                     frame[f"observation.images.{camera_name}"] = images[i]
 
-                dataset.add_frame(frame)
+                task = instruction if data["instructions"] is None else random.choice(data["instructions"])
+                dataset.add_frame(frame, task=task)
             
             dataset.save_episode()
             dataset.hf_dataset = dataset.create_hf_dataset()
