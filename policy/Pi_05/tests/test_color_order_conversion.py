@@ -35,6 +35,17 @@ class ConversionTests(unittest.TestCase):
             row = converter.inspect_episode(path)
             self.assertEqual((row["order"], row["scene_seed"], row["length"]), ("RBG", 7, 101))
 
+    def test_uses_this_episode_first_saved_instruction_without_random_selection(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "episode_0.hdf5"
+            self.make_episode(path)
+            instructions = ["Arrange red, blue, green.", "Place red before blue before green."]
+            with h5py.File(path, "a") as episode:
+                del episode["instructions"]
+                episode["instructions"] = json.dumps(instructions)
+            for _ in range(3):
+                self.assertEqual(converter.inspect_episode(path)["instruction"], instructions[0])
+
     def test_inconsistent_goal_or_camera_lengths_are_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "episode_0.hdf5"

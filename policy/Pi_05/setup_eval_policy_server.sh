@@ -20,6 +20,11 @@ UTILS_DIR="${XPL_ROOT}/utils"
 
 policy_name="$(basename "${SCRIPT_DIR}")"
 yaml_file="${OPENPI_DEPLOY_CONFIG:-${XPL_ROOT}/policy/${policy_name}/deploy.yml}"
+case "$(basename "$yaml_file")" in
+    deploy_color_order_language.yml|deploy_color_order_icl.yml)
+        source "$SCRIPT_DIR/setup_color_order_data_env.sh"
+        ;;
+esac
 
 action_dim=$(bash "${UTILS_DIR}/get_action_dim.sh" "${BENCH_ROOT}" "${env_cfg_type}")
 

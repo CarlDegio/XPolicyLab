@@ -12,6 +12,7 @@ from tqdm import tqdm
 
 from XPolicyLab.utils.load_file import load_yaml, load_json
 from XPolicyLab.utils.process_data import decode_image_bit
+from openpi.training.raw_episode import decode_instructions, read_joint_state
 
 from lerobot.datasets.lerobot_dataset import HF_LEROBOT_HOME
 from lerobot.datasets.lerobot_dataset import LeRobotDataset
@@ -103,15 +104,7 @@ def _make_action_from_state(state: np.ndarray) -> np.ndarray:
 
 def load_data(ep_path) -> dict[str, Any]:
     with h5py.File(ep_path, "r") as ep:
-        right_state = np.concatenate(
-            [ep["state/right_arm_joint_states"][:], ep["state/right_ee_joint_states"][:][:, None]],
-            axis=1,
-        )
-        left_state = np.concatenate(
-            [ep["state/left_arm_joint_states"][:], ep["state/left_ee_joint_states"][:][:, None]],
-            axis=1,
-        )
-        state = np.concatenate([left_state, right_state], axis=1).astype(np.float32)
+        state = read_joint_state(ep)
         action = _make_action_from_state(state)
 
         images = {}
@@ -120,7 +113,7 @@ def load_data(ep_path) -> dict[str, Any]:
                 images[output_name] = _load_compressed_images(ep["vision"][source_name], "colors")
         try:
             # Materialize before closing the HDF5 file.
-            instructions = np.asarray(ep["instructions"].asstr()[()]).reshape(-1).tolist()
+            instructions = decode_instructions(ep["instructions"].asstr()[()])
         except KeyError:
             instructions = None
 

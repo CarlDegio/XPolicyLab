@@ -7,11 +7,11 @@ import argparse
 from collections import Counter
 import json
 from pathlib import Path
-import random
 
 import h5py
 import numpy as np
 from openpi.training.color_order_dataset import CAMERAS, ORDERS, load_manifest, sample_frame_indices
+from openpi.training.raw_episode import decode_instructions
 
 
 def inspect_episode(path):
@@ -27,13 +27,12 @@ def inspect_episode(path):
             raise ValueError(f"Unknown reference_frame in {path}")
         length = len(episode["state/left_arm_joint_states"])
         sample_frame_indices(length)  # fail before creating an incomplete output
-        instructions = np.asarray(episode["instructions"].asstr()[()]).reshape(-1).tolist()
-        if not instructions or any(not isinstance(s, str) or not s.strip() for s in instructions):
-            raise ValueError(f"Missing instruction text in {path}")
+        instructions = decode_instructions(episode["instructions"].asstr()[()])
         for camera in ("cam_head", "cam_left_wrist", "cam_right_wrist"):
             if len(episode[f"vision/{camera}/colors"]) != length:
                 raise ValueError(f"Frame count mismatch for {camera} in {path}")
-        return dict(order=order, length=length, scene_seed=int(goal["scene_seed"]), source=str(path.resolve()))
+        return dict(order=order, length=length, scene_seed=int(goal["scene_seed"]),
+                    source=str(path.resolve()), instruction=instructions[0])
 
 
 def main():
@@ -45,6 +44,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--raw-dir", type=Path, required=True)
     parser.add_argument("--repo-id", default="color_order-aloha_agilex-joint-v21")
+    parser.add_argument("--output-dir", type=Path, help="Exact local dataset directory; overrides the LeRobot cache root.")
     parser.add_argument("--env-cfg-type", default="aloha_agilex")
     parser.add_argument("--fps", type=int, default=50, help="Nominal LeRobot timestamp rate, matching the existing converter; no resampling.")
     args = parser.parse_args()
@@ -52,7 +52,7 @@ def main():
         raise RuntimeError("Use the pinned lerobot==0.3.3 environment; this converter requires v2.1.")
     if args.fps <= 0:
         raise ValueError("fps must be positive.")
-    output = HF_LEROBOT_HOME / args.repo_id
+    output = (args.output_dir or HF_LEROBOT_HOME / args.repo_id).expanduser().resolve()
     if output.exists():
         raise FileExistsError(f"Refusing to overwrite {output}; choose a new --repo-id.")
     files = sorted(args.raw_dir.glob("episode_*.hdf5")) or sorted(args.raw_dir.glob("data/episode_*.hdf5"))
@@ -75,16 +75,14 @@ def main():
         **{f"observation.images.{cam}": {"dtype": "image", "shape": (3, 224, 224),
             "names": ["channels", "height", "width"]} for cam in CAMERAS},
     }
-    dataset = LeRobotDataset.create(repo_id=args.repo_id, robot_type=args.env_cfg_type,
+    dataset = LeRobotDataset.create(repo_id=args.repo_id, root=output, robot_type=args.env_cfg_type,
                                    fps=args.fps, features=features, use_videos=False)
     for path, row in zip(files, rows, strict=True):
         data = load_data(path)
         if data["state"].shape != (row["length"], len(motors)) or not np.isfinite(data["state"]).all():
             raise ValueError(f"Invalid states in {path}")
-        # Avoid episode_index % num_templates: balanced collection cycles six
-        # orders, so that would tie each order to exactly one language template.
-        rng = random.Random(f"instruction:{row['scene_seed']}:{row['episode_index']}")
-        instruction = rng.choice(data["instructions"])
+        # Keep this trajectory's first saved instruction; never reassign or sample language.
+        instruction = row["instruction"]
         for frame in range(row["length"]):
             dataset.add_frame({
                 "observation.state": data["state"][frame], "action": data["action"][frame],

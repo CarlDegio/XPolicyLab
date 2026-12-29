@@ -13,9 +13,11 @@ ORDERS = ("RGB", "RBG", "GRB", "GBR", "BRG", "BGR")
 TRAIN_ORDERS = ORDERS[1:]
 CAMERAS = ("cam_high", "cam_left_wrist", "cam_right_wrist")
 MODEL_CAMERAS = ("base_0_rgb", "left_wrist_0_rgb", "right_wrist_0_rgb")
-CONTEXT_KEYS = tuple(f"demo_{frame}_{cam}" for frame in range(4) for cam in CAMERAS)
+CONTEXT_CAMERAS = ("cam_high",)
+CONTEXT_MODEL_CAMERAS = ("base_0_rgb",)
+CONTEXT_KEYS = tuple(f"demo_{frame}_{cam}" for frame in range(4) for cam in CONTEXT_CAMERAS)
 ICL_IMAGE_KEYS = MODEL_CAMERAS + tuple(
-    f"demo_{frame}_{cam}" for frame in range(4) for cam in MODEL_CAMERAS
+    f"demo_{frame}_{cam}" for frame in range(4) for cam in CONTEXT_MODEL_CAMERAS
 )
 
 
@@ -90,7 +92,7 @@ class ContextSampler:
         context = {}
         for slot, frame in enumerate(indices):
             sample = self.dataset[episode["frame_start"] + frame]
-            for camera in CAMERAS:
+            for camera in CONTEXT_CAMERAS:
                 context[f"demo_{slot}_{camera}"] = sample[f"observation.images.{camera}"]
         return context
 

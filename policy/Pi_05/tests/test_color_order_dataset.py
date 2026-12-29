@@ -60,7 +60,7 @@ class ColorOrderTests(unittest.TestCase):
         for _ in range(80):
             sample = data[0]  # RBG query; support can be itself (episode 1) or episode 6.
             context = sample["context_images"]
-            self.assertEqual(len(context), 12)
+            self.assertEqual(set(context), {f"demo_{i}_cam_high" for i in range(4)})
             refs = [context[f"demo_{i}_cam_high"] for i in range(4)]
             ep = refs[0][0]
             chosen.add(ep)
@@ -69,6 +69,15 @@ class ColorOrderTests(unittest.TestCase):
             self.assertEqual(refs[-1][1], episodes()[ep]["length"] - 1)
             self.assertEqual(sample["prompt"], "")
         self.assertEqual(chosen, {1, 6})
+
+    def test_support_needs_only_head_camera(self):
+        rows = episodes()
+        dataset = FrameDataset(rows)
+        for sample in dataset.frames:
+            del sample["observation.images.cam_left_wrist"]
+            del sample["observation.images.cam_right_wrist"]
+        context = color.ContextSampler(dataset, rows).sample("RBG", random.Random(0))
+        self.assertEqual(set(context), {f"demo_{i}_cam_high" for i in range(4)})
 
     def test_sampling_intervals_uniform_and_chronological(self):
         rng = random.Random(13)

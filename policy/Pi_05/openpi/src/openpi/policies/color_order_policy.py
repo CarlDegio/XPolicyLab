@@ -1,10 +1,10 @@
-"""Three current cameras plus four ordered, three-camera visual demonstrations."""
+"""Three current cameras plus four ordered head-camera visual demonstrations."""
 import dataclasses
 
 import numpy as np
 
 from openpi.policies import aloha_policy
-from openpi.training.color_order_dataset import CAMERAS, CONTEXT_KEYS, MODEL_CAMERAS
+from openpi.training.color_order_dataset import CONTEXT_CAMERAS, CONTEXT_KEYS, CONTEXT_MODEL_CAMERAS
 
 
 @dataclasses.dataclass(frozen=True)
@@ -17,9 +17,9 @@ class ColorOrderInputs:
             return inputs
         context = data.get("context_images", {})
         if set(context) != set(CONTEXT_KEYS):
-            raise ValueError("ICL needs four demonstration frames with all three cameras.")
+            raise ValueError("ICL needs four demonstration frames from the head camera only.")
         for frame in range(4):
-            for source, dest in zip(CAMERAS, MODEL_CAMERAS, strict=True):
+            for source, dest in zip(CONTEXT_CAMERAS, CONTEXT_MODEL_CAMERAS, strict=True):
                 image = np.asarray(context[f"demo_{frame}_{source}"])
                 if image.ndim != 3 or image.shape[0] != 3:
                     raise ValueError(f"Expected CHW context image, got {image.shape}")

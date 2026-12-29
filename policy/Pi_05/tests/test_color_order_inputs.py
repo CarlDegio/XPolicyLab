@@ -26,10 +26,12 @@ def observation():
     }
 
 
-def test_icl_preserves_all_cameras_and_erases_only_task_language():
+def test_icl_preserves_current_cameras_and_uses_four_head_only_demonstrations():
     data = observation()
     result = ColorOrderInputs(visual_context=True)(data)
     assert list(result["image"]) == list(ICL_IMAGE_KEYS)
+    assert len(result["image"]) == 7
+    assert ICL_IMAGE_KEYS[3:] == tuple(f"demo_{i}_base_0_rgb" for i in range(4))
     assert result["prompt"] == ""
     np.testing.assert_array_equal(result["state"], data["state"])
     for index, key in enumerate(ICL_IMAGE_KEYS[3:]):
@@ -56,8 +58,8 @@ def test_preprocessing_and_prefix_keep_explicit_temporal_order():
     encoder = lambda image, train: (image[:, 0, 0, :1][:, None, :], None)
     instance = SimpleNamespace(image_keys=cfg.image_keys, PaliGemma=SimpleNamespace(img=encoder))
     tokens, mask, _ = pi0.Pi0.embed_prefix(instance, obs)
-    np.testing.assert_array_equal(tokens[0, :, 0], np.arange(15))
-    assert mask.shape == (1, 15)
+    np.testing.assert_array_equal(tokens[0, :, 0], np.arange(7))
+    assert mask.shape == (1, 7)
     assert bool(mask.all())
 
 

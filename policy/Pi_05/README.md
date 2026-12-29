@@ -20,7 +20,13 @@ source openpi/.venv/bin/activate  # OpenPI is uv-managed; there is no policy con
 
 For the six-order RoboTwin block task, use `pi05_color_order_language` or
 `pi05_color_order_icl`. Both train on five equally weighted orders and hold out RGB.
-The ICL preset uses four three-camera demonstration frames and no task language.
+The ICL preset uses one head-camera image at each of four demonstration times and no task language.
+Current observations retain all three cameras, for seven images in total. Existing three-camera
+episodes can be reused; the context sampler selects only demonstration head-camera images.
+Conversion parses each episode's saved instructions and uses its first instruction without random
+selection. Joint-state loading supports grippers stored as either `(T,)` or `(T, 1)`.
+JAX training uses mixed precision: BF16 backbone computation with FP32 trainable parameters,
+optimizer state, and numerically sensitive operations.
 The dedicated converter requires **LeRobot v2.1** (`lerobot==0.3.3`), and writes an
 episode manifest used to exclude RGB from training and normalization. See the
 [color-order experiment guide](../../../docs/pi05_color_order_training.md) for

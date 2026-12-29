@@ -28,24 +28,32 @@ def test_real_conversion_filter_context_and_dataloader(tmp_path, monkeypatch):
                 "order_id": order, "target_order": [colors[c] for c in order],
                 "scene_seed": index, "reference_frame": "world_x_increasing",
             })
-            episode.create_dataset("instructions", data=[f"Arrange {' '.join(colors[c] for c in order)}."],
-                                   dtype=h5py.string_dtype())
+            episode["instructions"] = json.dumps([
+                f"Arrange {' '.join(colors[c] for c in order)}.",
+                f"Alternative wording for {order}.",
+            ])
             state_value = 1000 if index == 0 else index
             for side in ("left", "right"):
                 episode[f"state/{side}_arm_joint_states"] = np.full((11, 6), state_value, dtype=np.float32)
-                episode[f"state/{side}_ee_joint_states"] = np.zeros(11, dtype=np.float32)
+                episode[f"state/{side}_ee_joint_states"] = np.zeros((11, 1), dtype=np.float32)
             for camera in ("cam_head", "cam_left_wrist", "cam_right_wrist"):
                 bits = episode.create_dataset(f"vision/{camera}/colors", (11,), dtype=h5py.vlen_dtype(np.dtype("uint8")))
                 for frame in range(11):
                     image = np.full((16, 24, 3), [210, frame * 10, index * 10], dtype=np.uint8)
                     bits[frame] = np.frombuffer(encode_image_bit(image), dtype=np.uint8)
-    cache = tmp_path / "lerobot"
+    cache = tmp_path / "explicit_local_root"
+    unused_cache = tmp_path / "unused_default_root"
     command = [sys.executable, str(root / "XPolicyLab/policy/Pi_05/openpi/scripts/process_color_order.py"),
-               "--raw-dir", str(raw), "--repo-id", "fixture"]
-    env = dict(os.environ, HF_LEROBOT_HOME=str(cache))
+               "--raw-dir", str(raw), "--repo-id", "fixture", "--output-dir", str(cache / "fixture")]
+    env = dict(os.environ, HF_LEROBOT_HOME=str(unused_cache))
     converted = subprocess.run(command, cwd=root, env=env, capture_output=True, text=True)
     assert converted.returncode == 0, converted.stderr
-    assert len(load_manifest(cache / "fixture")) == 6
+    assert not unused_cache.exists()
+    manifest = load_manifest(cache / "fixture")
+    assert len(manifest) == 6
+    assert [row["instruction"] for row in manifest] == [
+        f"Arrange {' '.join(colors[c] for c in order)}." for order in orders
+    ]
     # Re-running conversion must not destroy existing data.
     retry = subprocess.run(command, cwd=root, env=env, capture_output=True, text=True)
     assert retry.returncode != 0
@@ -61,6 +69,11 @@ def test_real_conversion_filter_context_and_dataloader(tmp_path, monkeypatch):
         values = [np.asarray(dataset[i]["observation.state"])[0] for i in range(len(dataset))]
         assert set(values) == {1, 2, 3, 4, 5}  # RGB=1000 must be excluded, including for stats.
         sample = dataset[0]
+        if name.endswith("icl"):
+            assert set(sample["context_images"]) == {f"demo_{i}_cam_high" for i in range(4)}
+            assert sample["prompt"] == ""
+        else:
+            assert sample["prompt"] == "Arrange red blue green."
         assert tuple(sample["action"].shape) == (50, 14)
         assert sample["observation.images.cam_high"][0, 112, 112] > sample["observation.images.cam_high"][2, 112, 112]
         loader = data_loader.create_torch_data_loader(
@@ -69,7 +82,7 @@ def test_real_conversion_filter_context_and_dataloader(tmp_path, monkeypatch):
         obs, actions = next(iter(loader))
         assert actions.shape == (2, 50, 32)
         assert obs.tokenized_prompt.shape == (2, 256)
-        assert len(obs.images) == (15 if name.endswith("icl") else 3)
+        assert len(obs.images) == (7 if name.endswith("icl") else 3)
 
         spec = importlib.util.spec_from_file_location(
             "color_order_norm_stats", root / "XPolicyLab/policy/Pi_05/openpi/scripts/compute_norm_stats.py",
